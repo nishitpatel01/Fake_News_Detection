@@ -1,5 +1,5 @@
 # train.py
-# Training script for Fake News Detection
+# Training script for Fake News Detection using LIAR dataset
 # Adds dynamic speaker credibility as an additional feature
 
 import pandas as pd
@@ -9,42 +9,70 @@ from sklearn.ensemble import RandomForestClassifier
 from scipy.sparse import hstack  # to combine sparse matrices
 from utils import compute_speaker_scores, get_speaker_score_dynamic
 
-# Step 1: Load dataset
-# Assume CSV has columns: 'text', 'label', 'speaker'
-df = pd.read_csv('data/news_data.csv')
+print("✅ Starting train.py")
 
-# Step 2: Compute speaker credibility scores dynamically
-# This creates a dictionary {speaker_name: score} based on historical labels
+# Step 1: Load LIAR dataset (TSV) without headers
+df = pd.read_csv('liar_dataset/train.tsv', sep='\t', header=None)
+
+# Step 2: Inspect first row and number of columns
+print("Number of columns detected:", len(df.columns))
+print("First row sample:", df.iloc[0].tolist())
+
+# Step 3: Assign column names dynamically based on number of columns
+# Default LIAR column names (15 columns)
+default_cols = [
+    'id','label','statement','subject','speaker','job','state','party',
+    'barely-true','false','half-true','mostly-true','true','pants-fire','context'
+]
+
+# Keep only as many names as the file has columns
+df.columns = default_cols[:len(df.columns)]
+
+# Step 4: Keep only the columns we need
+# If your dataset does not have 'speaker', create a placeholder
+if 'speaker' not in df.columns:
+    df['speaker'] = 'Unknown'
+
+df = df[['statement', 'label', 'speaker']]
+df.rename(columns={'statement':'text'}, inplace=True)
+
+# Step 5: Map original LIAR labels to binary
+true_labels = ['true', 'mostly-true', 'half-true']
+df['label'] = df['label'].apply(lambda x: 1 if x in true_labels else 0)
+
+# Step 6: Fill missing text
+df['text'] = df['text'].fillna("")
+
+print(f"✅ Loaded dataset with {len(df)} rows")
+
+# Step 7: Compute dynamic speaker credibility scores
 speaker_scores = compute_speaker_scores(df, speaker_col='speaker', label_col='label')
+print("✅ Speaker scores computed")
 
-# Step 3: Convert text into TF-IDF features
-# max_features limits the number of features for efficiency
+# Step 8: Convert text into TF-IDF features
 vectorizer = TfidfVectorizer(max_features=5000)
 text_features = vectorizer.fit_transform(df['text'])
+print("✅ TF-IDF complete")
 
-# Step 4: Generate speaker credibility feature
-# Apply the dynamic score function to each row's speaker
+# Step 9: Generate speaker credibility feature
 speaker_features = df['speaker'].apply(
     lambda x: get_speaker_score_dynamic(x, speaker_scores)
-).values.reshape(-1, 1)  # reshape to 2D array for stacking
+).values.reshape(-1, 1)
 
-# Step 5: Combine text features with speaker credibility
-# hstack allows us to combine sparse text matrix with dense speaker feature
+# Step 10: Combine text features with speaker credibility
 X = hstack([text_features, speaker_features])
-
-# Labels (1=real, 0=fake)
 y = df['label']
 
-# Step 6: Split data into training and test sets
+# Step 11: Split data into training and test sets
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.2, random_state=42
 )
 
-# Step 7: Train the classifier
-# Using Random Forest; you can replace with other models if desired
+# Step 12: Train the Random Forest classifier
 clf = RandomForestClassifier(n_estimators=100, random_state=42)
 clf.fit(X_train, y_train)
+print("✅ Model trained")
 
-# Step 8: Evaluate the model
+# Step 13: Evaluate the model
 accuracy = clf.score(X_test, y_test)
-print(f"Model Accuracy: {accuracy:.4f}")
+print(f"✅ Model Accuracy: {accuracy:.4f}")
